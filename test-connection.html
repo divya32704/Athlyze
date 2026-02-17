@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Connection</title>
+</head>
+<body>
+    <h1>Test Athlete-Coach Connection</h1>
+    <p>Open the browser console to see results</p>
+
+    <button onclick="testConnection()">Test Connection with JOSE9249</button>
+
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, arrayUnion } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+
+        // Firebase config
+        const firebaseConfig = {
+            apiKey: "AIzaSyAT_RU_I4HpTYcgpC_fGvJHgRr4F1dv8q8",
+            authDomain: "athlyze-b1a39.firebaseapp.com",
+            projectId: "athlyze-b1a39",
+            storageBucket: "athlyze-b1a39.firebasestorage.app",
+            messagingSenderId: "1014695408851",
+            appId: "1:1014695408851:web:f84d1a32b6a90dbb879026",
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        window.testConnection = async function() {
+            try {
+                const inviteCode = "JOSE9249";
+                const athleteId = "TEST_ATHLETE_" + Date.now(); // Test athlete ID
+
+                console.log("🔗 Testing connection with code:", inviteCode);
+                console.log("👤 Test Athlete ID:", athleteId);
+
+                // Step 1: Check if invite code exists
+                console.log("\n📝 Step 1: Checking invite code...");
+                const codeDoc = await getDoc(doc(db, "inviteCodes", inviteCode));
+
+                if (!codeDoc.exists()) {
+                    console.error("❌ Invite code not found:", inviteCode);
+                    return;
+                }
+
+                console.log("✅ Invite code found:", codeDoc.data());
+                const { userId: coachId } = codeDoc.data();
+
+                // Step 2: Get coach details
+                console.log("\n📝 Step 2: Getting coach details...");
+                const coachDoc = await getDoc(doc(db, "users", coachId));
+
+                if (!coachDoc.exists()) {
+                    console.error("❌ Coach not found");
+                    return;
+                }
+
+                const coachData = coachDoc.data();
+                console.log("✅ Coach found:", coachData.name);
+
+                // Step 3: Update coach document
+                console.log("\n📝 Step 3: Adding athlete to coach's list...");
+                const coachDocRef = doc(db, "users", coachId);
+                try {
+                    await updateDoc(coachDocRef, {
+                        connectedAthletes: arrayUnion(athleteId),
+                    });
+                    console.log("✅ Updated coach document");
+                } catch (err) {
+                    console.error("❌ Failed to update coach:", err.message);
+                }
+
+                // Step 4: Create connection document
+                console.log("\n📝 Step 4: Creating connection document...");
+                const connectionId = `${coachId}_${athleteId}`;
+
+                const permissions = {
+                    streakData: true,
+                    flaggedVideos: true,
+                    riskScore: true,
+                    cycleData: false,
+                    activityHistory: true,
+                };
+
+                try {
+                    await setDoc(doc(db, "connections", connectionId), {
+                        coachId,
+                        athleteId,
+                        connectedAt: new Date().toISOString(),
+                        status: "active",
+                        permissions: permissions,
+                    });
+                    console.log("✅ Connection document created:", connectionId);
+                    console.log("\n🎉 TEST SUCCESSFUL! Check Firebase Console for the 'connections' collection");
+                } catch (err) {
+                    console.error("❌ Failed to create connection:", err.message);
+                }
+
+            } catch (error) {
+                console.error("❌ Error:", error);
+            }
+        };
+
+        console.log("Ready! Click the button to test connection.");
+    </script>
+</body>
+</html>

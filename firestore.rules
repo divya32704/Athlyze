@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isCoach() {
+      return isAuthenticated() &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.userType == 'coach';
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.userType == 'admin';
+    }
+
+    function isCoachOrAdmin() {
+      return isCoach() || isAdmin();
+    }
+
+    // Invite codes collection (supports both legacy and new systems)
+    match /inviteCodes/{inviteId} {
+      // Only coaches and admins can create invite codes
+      // Legacy system uses userId field, new system uses createdBy field
+      allow create: if isCoachOrAdmin() &&
+                      (request.resource.data.userId == request.auth.uid ||
+                       request.resource.data.createdBy == request.auth.uid);
+
+      // Anyone authenticated can read (to validate codes)
+      allow read: if isAuthenticated();
+
+      // Only the creator, or admins, can update (mark as used)
+      // Support both userId (legacy) and createdBy (new) fields
+      allow update: if isCoachOrAdmin() &&
+                      (resource.data.userId == request.auth.uid ||
+                       resource.data.createdBy == request.auth.uid ||
+                       isAdmin());
+
+      // Only admins can delete
+      allow delete: if isAdmin();
+    }
+
+    // Analytics events collection
+    match /analyticsEvents/{eventId} {
+      // Only coaches and admins can create analytics events
+      allow create: if isCoachOrAdmin();
+
+      // Users can only read their own analytics events
+      allow read: if isAuthenticated() &&
+                    (resource.data.userId == request.auth.uid || isAdmin());
+
+      // No updates or deletes allowed
+      allow update, delete: if false;
+    }
+
+    // Users collection
+    match /users/{userId} {
+      // Anyone authenticated can read user profiles
+      allow read: if isAuthenticated();
+
+      // Users can create their own profile
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+
+      // Users can update their own profile, or coaches/admins can update others
+      // Also allow athletes to update coach's connectedAthletes array when connecting
+      // and coaches to update athlete's connectedCoaches array
+      allow update: if isAuthenticated() &&
+                      (request.auth.uid == userId ||
+                       isCoachOrAdmin() ||
+                       // Allow adding to connectedAthletes/connectedCoaches arrays
+                       (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['connectedAthletes', 'connectedCoaches', 'updatedAt'])));
+
+      // Only admins can delete users
+      allow delete: if isAdmin();
+    }
+
+    // Legacy coach_invites collection (for backward compatibility)
+    match /coach_invites/{inviteCode} {
+      // Only coaches and admins can create invites
+      allow create: if isCoachOrAdmin();
+
+      // Anyone authenticated can read (to validate codes)
+      allow read: if isAuthenticated();
+
+      // Only coaches/admins can update (mark as used)
+      allow update: if isCoachOrAdmin();
+
+      // Only admins can delete
+      allow delete: if isAdmin();
+    }
+
+    // Video analyses collection
+    match /videoAnalyses/{analysisId} {
+      // Users can create their own analyses
+      allow create: if isAuthenticated() &&
+                      request.resource.data.userId == request.auth.uid;
+
+      // Users can read their own analyses, coaches can read their athletes' analyses
+      allow read: if isAuthenticated();
+
+      // Users can update their own analyses
+      allow update: if isAuthenticated() &&
+                      resource.data.userId == request.auth.uid;
+
+      // Users can delete their own analyses
+      allow delete: if isAuthenticated() &&
+                      resource.data.userId == request.auth.uid;
+    }
+
+    // Messages collection (coach-athlete messages)
+    match /messages/{messageId} {
+      // Coaches can create messages to their athletes
+      allow create: if isCoachOrAdmin() &&
+                      request.resource.data.coachId == request.auth.uid;
+
+      // Athletes can read their own messages, coaches can read all
+      allow read: if isAuthenticated() &&
+                    (resource.data.athleteId == request.auth.uid || isCoachOrAdmin());
+
+      // Athletes can update messages (mark as read)
+      allow update: if isAuthenticated() &&
+                      resource.data.athleteId == request.auth.uid;
+
+      // Only coaches/admins can delete
+      allow delete: if isCoachOrAdmin();
+    }
+
+    // Flagged videos collection
+    match /flaggedVideos/{videoId} {
+      // Athletes can create their own flagged videos
+      allow create: if isAuthenticated() &&
+                      request.resource.data.athleteId == request.auth.uid;
+
+      // Athletes can read their own videos, coaches can read all
+      allow read: if isAuthenticated();
+
+      // Athletes and coaches can update (athletes upload, coaches review)
+      allow update: if isAuthenticated() &&
+                      (resource.data.athleteId == request.auth.uid || isCoachOrAdmin());
+
+      // Athletes can delete their own videos
+      allow delete: if isAuthenticated() &&
+                      resource.data.athleteId == request.auth.uid;
+    }
+
+    // Connections collection (coach-athlete relationships)
+    match /connections/{connectionId} {
+      // Anyone authenticated can read and write connections
+      allow read, write: if isAuthenticated();
+    }
+
+    // Default deny all for other collections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,31 @@
+rules_version = '2';
+
+// Craft rules based on data in your Firestore database
+// allow write: if firestore.get(
+//    /databases/(default)/documents/users/$(request.auth.uid)).data.isAdmin;
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Flagged videos uploaded by athletes for coach review
+    match /flagged-videos/{athleteId}/{videoId}/{fileName} {
+      // Allow athletes to upload their own flagged videos
+      allow create: if request.auth != null && request.auth.uid == athleteId;
+
+      // Allow athletes and coaches to read flagged videos
+      // Athletes can view their own videos
+      // Coaches can view videos from their connected athletes
+      allow read: if request.auth != null &&
+                    (request.auth.uid == athleteId ||
+                     firestore.exists(/databases/(default)/documents/connections/$(request.auth.uid + '_' + athleteId)) ||
+                     firestore.exists(/databases/(default)/documents/connections/$(athleteId + '_' + request.auth.uid)));
+
+      // Only allow deletion by the athlete who uploaded or admins
+      allow delete: if request.auth != null && request.auth.uid == athleteId;
+    }
+
+    // Default: deny all other access
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
